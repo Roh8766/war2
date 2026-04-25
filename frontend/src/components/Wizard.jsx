@@ -2,147 +2,209 @@ import React, { useState } from 'react';
 import Timeline from './Timeline';
 import MapLocator from './MapLocator';
 
-const Wizard = () => {
-  const [step, setStep] = useState(1);
-  const [formData, setFormData] = useState({
-    state: '',
-    city: '',
-    voterStatus: 'unsure'
-  });
-  const [timelineData, setTimelineData] = useState([]);
-  const [pollingPlace, setPollingPlace] = useState(null);
-  const [loading, setLoading] = useState(false);
+const STATES = [
+  "California","New York","Texas","Florida","Illinois",
+  "Pennsylvania","Ohio","Georgia","North Carolina","Michigan",
+];
 
-  const states = ["California", "New York", "Texas", "Florida", "Illinois", "Pennsylvania", "Ohio", "Georgia", "North Carolina", "Michigan"]; 
-  
-  const cityMapping = {
-    "California": ["Los Angeles", "San Francisco", "San Diego", "Sacramento"],
-    "New York": ["New York City", "Buffalo", "Rochester", "Albany"],
-    "Texas": ["Houston", "Austin", "Dallas", "San Antonio"],
-    "Florida": ["Miami", "Orlando", "Tampa", "Jacksonville"],
-    "Illinois": ["Chicago", "Springfield", "Peoria", "Rockford"],
-    "Pennsylvania": ["Philadelphia", "Pittsburgh", "Harrisburg", "Allentown"],
-    "Ohio": ["Columbus", "Cleveland", "Cincinnati", "Dayton"],
-    "Georgia": ["Atlanta", "Savannah", "Augusta", "Columbus"],
-    "North Carolina": ["Charlotte", "Raleigh", "Greensboro", "Durham"],
-    "Michigan": ["Detroit", "Grand Rapids", "Lansing", "Ann Arbor"]
-  };
+const CITY_MAP = {
+  "California":     ["Los Angeles","San Francisco","San Diego","Sacramento"],
+  "New York":       ["New York City","Buffalo","Rochester","Albany"],
+  "Texas":          ["Houston","Austin","Dallas","San Antonio"],
+  "Florida":        ["Miami","Orlando","Tampa","Jacksonville"],
+  "Illinois":       ["Chicago","Springfield","Peoria","Rockford"],
+  "Pennsylvania":   ["Philadelphia","Pittsburgh","Harrisburg","Allentown"],
+  "Ohio":           ["Columbus","Cleveland","Cincinnati","Dayton"],
+  "Georgia":        ["Atlanta","Savannah","Augusta","Columbus"],
+  "North Carolina": ["Charlotte","Raleigh","Greensboro","Durham"],
+  "Michigan":       ["Detroit","Grand Rapids","Lansing","Ann Arbor"],
+};
+
+const VOTER_OPTIONS = [
+  { value: 'unregistered', label: 'Not Registered', icon: '📋', desc: "I haven't registered yet" },
+  { value: 'registered',   label: 'Registered',     icon: '✅', desc: 'My registration is active' },
+  { value: 'unsure',       label: "I'm Not Sure",   icon: '🤔', desc: "I want to double-check" },
+];
+
+const STEP_LABELS = ['Location', 'Timeline', 'Polling Place'];
+
+const stepIcon = s => ['📍','📅','🏛️'][s - 1];
+
+const Wizard = () => {
+  const [step, setStep]           = useState(1);
+  const [formData, setFormData]   = useState({ state: '', city: '', voterStatus: 'unsure' });
+  const [timelineData, setTimeline] = useState([]);
+  const [pollingPlace, setPolling]  = useState(null);
+  const [loading, setLoading]     = useState(false);
+  const [error, setError]         = useState('');
+
+  const canProceed = formData.state && formData.city;
 
   const handleNext = async () => {
-    if (step === 1 && formData.state && formData.city) {
+    setError('');
+    if (step === 1) {
+      if (!canProceed) return;
       setLoading(true);
       try {
-        const res = await fetch('http://localhost:8000/api/timeline', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(formData)
-        });
-        const data = await res.json();
-        setTimelineData(data);
-        
-        const pollRes = await fetch('http://localhost:8000/api/polling_place', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ state: formData.state, city: formData.city })
-        });
-        const pollData = await pollRes.json();
-        setPollingPlace(pollData);
-        
+        const [tlRes, ppRes] = await Promise.all([
+          fetch('/api/timeline', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(formData),
+          }),
+          fetch('/api/polling_place', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: formData.state, city: formData.city }),
+          }),
+        ]);
+        if (!tlRes.ok || !ppRes.ok) throw new Error('API error');
+        setTimeline(await tlRes.json());
+        setPolling(await ppRes.json());
         setStep(2);
-      } catch (err) {
-        console.error("Error fetching data:", err);
+      } catch {
+        setError('Something went wrong. Please try again.');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
-    } else if (step === 2) {
-      setStep(3);
+      return;
     }
+    if (step < 3) setStep(s => s + 1);
   };
 
-  const handlePrev = () => {
-    if (step > 1) setStep(step - 1);
-  };
+  const handlePrev = () => step > 1 && setStep(s => s - 1);
 
   return (
-    <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-100">
-      <div className="bg-linear-to-r from-primary-600 to-secondary-600 p-8 text-white">
-        <h2 className="text-3xl font-bold mb-2">Smart Election Assistant</h2>
-        <p className="text-primary-100 opacity-90">Your personalized guide to the upcoming election.</p>
-        
-        {/* Progress Bar */}
-        <div className="mt-8 flex items-center justify-between relative">
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-white/20 rounded-full"></div>
-          <div 
-            className="absolute left-0 top-1/2 -translate-y-1/2 h-1 bg-white rounded-full transition-all duration-500 ease-in-out" 
-            style={{ width: `${((step - 1) / 2) * 100}%` }}>
-          </div>
-          
-          {[1, 2, 3].map(num => (
-            <div key={num} className={`relative z-10 flex items-center justify-center w-10 h-10 rounded-full font-bold transition-colors ${step >= num ? 'bg-white text-primary-600 shadow-md' : 'bg-white/20 text-white'}`}>
-              {num}
-            </div>
-          ))}
-        </div>
-        <div className="flex justify-between mt-2 text-sm font-medium text-white/80">
-          <span>Registration</span>
-          <span>Timeline</span>
-          <span>Polling Place</span>
+    <div className="glass-card" style={{ overflow: 'hidden' }}>
+
+      {/* ── Header / Progress ─────────────────────────────── */}
+      <div style={{
+        padding: '2rem 2rem 1.5rem',
+        background: 'linear-gradient(135deg,rgba(79,70,229,0.25),rgba(124,58,237,0.20))',
+        borderBottom: '1px solid rgba(99,102,241,0.20)',
+      }}>
+        <h2 style={{ fontFamily:'Outfit,sans-serif', fontWeight:800, fontSize:'1.5rem', color:'#e2e8f0', marginBottom:'0.25rem' }}>
+          Smart Election Wizard
+        </h2>
+        <p style={{ color:'#64748b', fontSize:'0.875rem', marginBottom:'1.75rem' }}>
+          Personalized election info in 3 simple steps.
+        </p>
+
+        {/* Step bubbles */}
+        <div style={{ display:'flex', alignItems:'center', gap:0 }}>
+          {STEP_LABELS.map((label, idx) => {
+            const num = idx + 1;
+            const active = step === num;
+            const done   = step > num;
+            return (
+              <React.Fragment key={num}>
+                <div style={{ display:'flex', flexDirection:'column', alignItems:'center', flex:1 }}>
+                  <div style={{
+                    width: 44, height: 44, borderRadius:'50%',
+                    display:'flex', alignItems:'center', justifyContent:'center',
+                    fontWeight:700, fontSize:'1rem',
+                    background: done  ? 'linear-gradient(135deg,#4f46e5,#7c3aed)' :
+                                active ? 'linear-gradient(135deg,#818cf8,#c084fc)' :
+                                         'rgba(255,255,255,0.06)',
+                    border: active ? '2px solid rgba(129,140,248,0.6)' :
+                            done   ? '2px solid rgba(79,70,229,0.4)'  :
+                                     '2px solid rgba(255,255,255,0.08)',
+                    color: (done || active) ? '#fff' : '#475569',
+                    boxShadow: active ? '0 0 20px rgba(99,102,241,0.5)' : 'none',
+                    transition:'all 0.4s ease',
+                  }}>
+                    {done ? '✓' : stepIcon(num)}
+                  </div>
+                  <span style={{ fontSize:'0.7rem', fontWeight:600, marginTop:'0.375rem',
+                    color: active ? '#a5b4fc' : done ? '#6366f1' : '#475569',
+                    letterSpacing:'0.04em', textTransform:'uppercase' }}>
+                    {label}
+                  </span>
+                </div>
+                {idx < 2 && (
+                  <div style={{
+                    flex:2, height:2, borderRadius:1,
+                    background: step > num ? 'linear-gradient(90deg,#4f46e5,#7c3aed)' : 'rgba(255,255,255,0.06)',
+                    transition:'background 0.5s ease', marginBottom:'1.25rem',
+                  }} />
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
       </div>
 
-      <div className="p-8 min-h-[400px]">
+      {/* ── Step Content ──────────────────────────────────── */}
+      <div style={{ padding:'2rem', minHeight:380 }}>
+
+        {/* Step 1 — Location & Status */}
         {step === 1 && (
-          <div className="animate-fade-in">
-            <h3 className="text-2xl font-semibold mb-6 text-slate-800">Where are you voting?</h3>
-            <div className="space-y-6">
+          <div className="animate-slide-right">
+            <h3 style={{ fontFamily:'Outfit,sans-serif', fontWeight:700, fontSize:'1.25rem', color:'#e2e8f0', marginBottom:'1.5rem' }}>
+              📍 Where are you voting?
+            </h3>
+            <div style={{ display:'flex', flexDirection:'column', gap:'1.25rem' }}>
+
+              {/* State */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2" htmlFor="state">
-                  State <span className="text-red-500">*</span>
+                <label htmlFor="state" style={{ display:'block', fontSize:'0.825rem', fontWeight:600, color:'#94a3b8', marginBottom:'0.5rem', letterSpacing:'0.04em', textTransform:'uppercase' }}>
+                  State <span style={{ color:'#f87171' }}>*</span>
                 </label>
-                <select 
-                  id="state"
-                  required
-                  className="w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-shadow"
+                <select
+                  id="state" className="input-dark"
                   value={formData.state}
-                  onChange={e => setFormData({...formData, state: e.target.value, city: ''})}
-                  aria-label="Select your state (Required)"
+                  onChange={e => setFormData({ ...formData, state: e.target.value, city: '' })}
+                  aria-required="true"
+                  style={{ backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`, backgroundRepeat:'no-repeat', backgroundPosition:'right 1rem center' }}
                 >
-                  <option value="">Select a state...</option>
-                  {states.map(s => <option key={s} value={s}>{s}</option>)}
+                  <option value="">Select a state…</option>
+                  {STATES.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-2" htmlFor="city">
-                  City <span className="text-red-500">*</span>
-                </label>
-                <select 
-                  id="city"
-                  required
-                  disabled={!formData.state}
-                  className={`w-full p-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-shadow ${!formData.state ? 'bg-slate-50 cursor-not-allowed opacity-60' : ''}`}
-                  value={formData.city}
-                  onChange={e => setFormData({...formData, city: e.target.value})}
-                  aria-label="Select your city (Required)"
-                >
-                  <option value="">{formData.state ? 'Select a city...' : 'Please select a state first'}</option>
-                  {formData.state && cityMapping[formData.state]?.map(c => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-                {!formData.city && <p className="mt-1 text-xs text-red-500">City is required to see your polling place.</p>}
               </div>
 
+              {/* City */}
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-3">What is your voter status?</label>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {['unregistered', 'registered', 'unsure'].map(status => (
+                <label htmlFor="city" style={{ display:'block', fontSize:'0.825rem', fontWeight:600, color:'#94a3b8', marginBottom:'0.5rem', letterSpacing:'0.04em', textTransform:'uppercase' }}>
+                  City <span style={{ color:'#f87171' }}>*</span>
+                </label>
+                <select
+                  id="city" className="input-dark"
+                  disabled={!formData.state}
+                  value={formData.city}
+                  onChange={e => setFormData({ ...formData, city: e.target.value })}
+                  aria-required="true"
+                  style={{ opacity: formData.state ? 1 : 0.4, cursor: formData.state ? 'pointer' : 'not-allowed', backgroundImage:`url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`, backgroundRepeat:'no-repeat', backgroundPosition:'right 1rem center' }}
+                >
+                  <option value="">{formData.state ? 'Select a city…' : 'Select state first'}</option>
+                  {formData.state && CITY_MAP[formData.state]?.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+
+              {/* Voter Status */}
+              <div>
+                <p style={{ fontSize:'0.825rem', fontWeight:600, color:'#94a3b8', marginBottom:'0.75rem', letterSpacing:'0.04em', textTransform:'uppercase' }}>
+                  Your Voter Status
+                </p>
+                <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:'0.75rem' }}>
+                  {VOTER_OPTIONS.map(opt => (
                     <button
-                      key={status}
-                      className={`p-4 rounded-xl border-2 text-center capitalize transition-all ${formData.voterStatus === status ? 'border-primary-500 bg-primary-50 text-primary-700 font-semibold' : 'border-slate-200 hover:border-primary-300 text-slate-600'}`}
-                      onClick={() => setFormData({...formData, voterStatus: status})}
-                      aria-pressed={formData.voterStatus === status}
+                      key={opt.value}
+                      onClick={() => setFormData({ ...formData, voterStatus: opt.value })}
+                      aria-pressed={formData.voterStatus === opt.value}
+                      style={{
+                        padding:'1rem 0.75rem', borderRadius:14, border:'2px solid',
+                        borderColor: formData.voterStatus === opt.value ? 'rgba(129,140,248,0.6)' : 'rgba(255,255,255,0.08)',
+                        background: formData.voterStatus === opt.value ? 'rgba(99,102,241,0.15)' : 'rgba(255,255,255,0.03)',
+                        cursor:'pointer', transition:'all 0.25s',
+                        textAlign:'center',
+                        boxShadow: formData.voterStatus === opt.value ? '0 0 16px rgba(99,102,241,0.25)' : 'none',
+                      }}
                     >
-                      {status}
+                      <div style={{ fontSize:'1.5rem', marginBottom:'0.375rem' }}>{opt.icon}</div>
+                      <div style={{ fontFamily:'Outfit,sans-serif', fontWeight:700, fontSize:'0.8rem', color: formData.voterStatus === opt.value ? '#a5b4fc' : '#64748b' }}>
+                        {opt.label}
+                      </div>
+                      <div style={{ fontSize:'0.7rem', color:'#475569', marginTop:'0.2rem' }}>{opt.desc}</div>
                     </button>
                   ))}
                 </div>
@@ -151,56 +213,86 @@ const Wizard = () => {
           </div>
         )}
 
+        {/* Step 2 — Timeline */}
         {step === 2 && (
-          <div className="animate-fade-in">
-            <h3 className="text-2xl font-semibold mb-6 text-slate-800">Your Election Timeline</h3>
+          <div className="animate-slide-right">
+            <h3 style={{ fontFamily:'Outfit,sans-serif', fontWeight:700, fontSize:'1.25rem', color:'#e2e8f0', marginBottom:'1.5rem' }}>
+              📅 Your Election Timeline
+            </h3>
             {loading ? (
-              <div className="flex justify-center items-center h-48">
-                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600"></div>
+              <div style={{ display:'flex', justifyContent:'center', alignItems:'center', height:200 }}>
+                <div style={{
+                  width:48, height:48, borderRadius:'50%',
+                  border:'3px solid rgba(99,102,241,0.2)',
+                  borderTopColor:'#818cf8',
+                  animation:'spin-slow 0.8s linear infinite',
+                }} />
               </div>
-            ) : (
-              <Timeline events={timelineData} />
-            )}
+            ) : <Timeline events={timelineData} />}
           </div>
         )}
 
+        {/* Step 3 — Polling Place */}
         {step === 3 && (
-          <div className="animate-fade-in">
-            <h3 className="text-2xl font-semibold mb-6 text-slate-800">Your Polling Place</h3>
-            {pollingPlace ? (
-              <MapLocator pollingPlace={pollingPlace} />
-            ) : (
-              <p className="text-slate-500">Loading your polling location...</p>
-            )}
+          <div className="animate-slide-right">
+            <h3 style={{ fontFamily:'Outfit,sans-serif', fontWeight:700, fontSize:'1.25rem', color:'#e2e8f0', marginBottom:'1.5rem' }}>
+              🏛️ Your Polling Place
+            </h3>
+            {pollingPlace
+              ? <MapLocator pollingPlace={pollingPlace} />
+              : <p style={{ color:'#64748b' }}>Loading your polling location…</p>}
+          </div>
+        )}
+
+        {/* Error */}
+        {error && (
+          <div style={{
+            marginTop:'1rem', padding:'0.75rem 1rem', borderRadius:10,
+            background:'rgba(239,68,68,0.12)', border:'1px solid rgba(239,68,68,0.30)',
+            color:'#fca5a5', fontSize:'0.875rem',
+          }}>
+            ⚠️ {error}
           </div>
         )}
       </div>
 
-      <div className="bg-slate-50 p-6 flex justify-between border-t border-slate-100">
-        <button 
+      {/* ── Footer Buttons ────────────────────────────────── */}
+      <div style={{
+        padding:'1.25rem 2rem',
+        borderTop:'1px solid rgba(99,102,241,0.12)',
+        display:'flex', justifyContent:'space-between', alignItems:'center',
+        background:'rgba(0,0,0,0.15)',
+      }}>
+        <button
           onClick={handlePrev}
           disabled={step === 1}
-          className={`px-6 py-2.5 rounded-lg font-medium transition-colors ${step === 1 ? 'text-slate-400 cursor-not-allowed' : 'text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 shadow-sm'}`}
-          aria-label="Go to previous step"
+          className="btn-ghost"
+          aria-label="Previous step"
         >
-          Back
+          ← Back
         </button>
+
         {step < 3 ? (
-          <button 
+          <button
             onClick={handleNext}
-            disabled={step === 1 && (!formData.state || !formData.city)}
-            className={`px-8 py-2.5 rounded-lg font-semibold text-white shadow-md transition-all ${(step === 1 && (!formData.state || !formData.city)) ? 'bg-slate-300 cursor-not-allowed' : 'bg-primary-600 hover:bg-primary-700 hover:shadow-lg transform hover:-translate-y-0.5'}`}
-            aria-label="Go to next step"
+            disabled={step === 1 && !canProceed}
+            className="btn-primary"
+            aria-label="Next step"
           >
-            {loading ? 'Loading...' : 'Continue'}
+            {loading ? (
+              <span style={{ display:'flex', alignItems:'center', gap:'0.5rem' }}>
+                <span style={{ width:16, height:16, borderRadius:'50%', border:'2px solid rgba(255,255,255,0.3)', borderTopColor:'#fff', animation:'spin-slow 0.8s linear infinite', display:'inline-block' }} />
+                Loading…
+              </span>
+            ) : 'Continue →'}
           </button>
         ) : (
-          <button 
-            onClick={() => window.location.reload()}
-            className="px-8 py-2.5 rounded-lg font-semibold text-white bg-secondary-600 hover:bg-secondary-700 shadow-md transition-all hover:shadow-lg transform hover:-translate-y-0.5"
-            aria-label="Start over"
+          <button
+            onClick={() => { setStep(1); setFormData({ state:'', city:'', voterStatus:'unsure' }); setTimeline([]); setPolling(null); }}
+            className="btn-primary"
+            aria-label="Restart wizard"
           >
-            Finish & Restart
+            🔄 Start Over
           </button>
         )}
       </div>

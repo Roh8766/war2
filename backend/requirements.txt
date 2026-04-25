@@ -1,4 +1,9 @@
 fastapi
-uvicorn
+uvicorn[standard]
+aiofiles
 pytest
+pytest-asyncio
 httpx
+slowapi
+python-dotenv
+pydantic-settings
